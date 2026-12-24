@@ -1,8 +1,15 @@
 """Central environment-backed application settings."""
 
 from functools import lru_cache
+from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _default_local_storage_root() -> str:
+    """<repo>/storage/resumes, matching the placeholder folders committed in the repo."""
+    return str(Path(__file__).resolve().parents[3] / "storage" / "resumes")
 
 
 class Settings(BaseSettings):
@@ -23,6 +30,9 @@ class Settings(BaseSettings):
     smtp_port: int = 587
     smtp_username: str = ""
     smtp_password: str = ""
+    storage_backend: str = "local"  # "local" now; "azure" / "s3" planned
+    local_storage_root: str = Field(default_factory=_default_local_storage_root)
+    max_upload_size_mb: int = 10
     frontend_url: str = "http://localhost:5173"
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
