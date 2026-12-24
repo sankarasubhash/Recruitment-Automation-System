@@ -1,0 +1,1 @@
+"""Interviews API schema placeholders."""

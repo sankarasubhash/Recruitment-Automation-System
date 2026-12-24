@@ -1,0 +1,1 @@
+"""Resumes API schema placeholders."""

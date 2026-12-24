@@ -1,0 +1,1 @@
+"""Scheduling API schema placeholders."""

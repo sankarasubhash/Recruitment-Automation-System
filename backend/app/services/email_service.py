@@ -1,0 +1,1 @@
+"""Email delivery integration placeholder."""

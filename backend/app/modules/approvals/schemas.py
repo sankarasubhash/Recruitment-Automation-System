@@ -1,0 +1,1 @@
+"""Approvals API schema placeholders."""

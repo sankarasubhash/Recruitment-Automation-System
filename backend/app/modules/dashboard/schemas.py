@@ -1,0 +1,1 @@
+"""Dashboard API schema placeholders."""
