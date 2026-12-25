@@ -1,0 +1,58 @@
+.login-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: #eef2ff;
+  font-family: Arial, sans-serif;
+  color: #172033;
+}
+
+.login-card {
+  width: min(400px, 90vw);
+  box-sizing: border-box;
+  padding: 32px;
+  background: white;
+  border-radius: 16px;
+  box-shadow: 0 8px 30px #17203318;
+}
+
+.login-card h1 {
+  font-size: 26px;
+  margin: 0;
+}
+
+.role-options {
+  display: flex;
+  gap: 10px;
+  margin: 24px 0;
+}
+
+.role, .sign-in {
+  flex: 1;
+  padding: 12px;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.role {
+  background: #e5e7eb;
+  color: #172033;
+}
+
+.role.active, .sign-in {
+  background: #4338ca;
+  color: white;
+}
+
+.login-card form {
+  display: grid;
+  gap: 10px;
+}
+
+.login-card input {
+  padding: 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  margin-bottom: 8px;
+}
