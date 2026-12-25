@@ -20,8 +20,12 @@ from app.schemas import (
     SubmitAnswersRequest,
     SubmitAnswersResponse,
 )
-from app.services.mock_scoring import score_answer
-from app.services.question_generator import generate_questions
+from app.services.ai_service import (
+    AnswerForScoring,
+    generate_questions,
+    score_answers,
+)
+from app.services.gemini_client import GeminiRequestError
 
 router = APIRouter(prefix="/api/v1/interviews", tags=["interviews"])
 
@@ -271,19 +275,34 @@ def score_interview(
         )
     ).all()
     questions_by_id = {question.id: question for question in questions}
-    previous_answers: list[str] = []
+    scoring_inputs: list[AnswerForScoring] = []
+    for answer in answers:
+        question = questions_by_id[answer.question_id]
+        scoring_inputs.append(
+            AnswerForScoring(
+                question_id=answer.question_id,
+                answer_text=answer.answer_text,
+                question_text=question.question_text,
+                expected_points=json.loads(question.expected_points),
+            )
+        )
+
+    try:
+        scores_by_question_id = score_answers(scoring_inputs)
+    except GeminiRequestError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Gemini scoring is temporarily unavailable; no scores were saved. "
+                "Retry scoring later."
+            ),
+        ) from None
+
     scored_answers: list[ScoredAnswerResponse] = []
     total_score = 0.0
     for answer in answers:
-        question = questions_by_id[answer.question_id]
-        expected_points = json.loads(question.expected_points)
-        answer.score, answer.feedback = score_answer(
-            answer.answer_text,
-            question.question_text,
-            expected_points,
-            previous_answers,
-        )
-        previous_answers.append(answer.answer_text)
+        answer.score, answer.feedback = scores_by_question_id[answer.question_id]
         total_score += answer.score
         scored_answers.append(
             ScoredAnswerResponse(

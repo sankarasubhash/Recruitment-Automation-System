@@ -2,6 +2,12 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 
+from app.database import SessionLocal
+from app.enums import InterviewStatus
+from app.models import Interview, InterviewAnswer
+from app.services import gemini_scoring
+from app.services.gemini_client import GeminiRequestError
+
 
 def _slot_payload(
     *,
@@ -252,8 +258,10 @@ def test_interview_lifecycle_wrong_order_and_missing_ids(client: TestClient) -> 
 
     scored = client.post(f"/api/v1/interviews/{interview_id}/score")
     assert scored.status_code == 200
-    assert scored.json()["status"] == "scored"
-    assert len(scored.json()["answers"]) == 10
+    result = scored.json()
+    assert result["status"] == "scored"
+    assert len(result["answers"]) == 10
+    assert result["total_score"] == sum(answer["score"] for answer in result["answers"])
     assert client.post(f"/api/v1/interviews/{interview_id}/score").status_code == 409
 
     assert client.post(
@@ -342,3 +350,39 @@ def test_mock_scoring_rewards_strong_responses_and_penalizes_weak_ones(
     assert scores[9] <= 2
     assert sum(scores[:7]) / 7 > sum(scores[7:]) / 3
     assert all(per_question[question["id"]]["feedback"] for question in questions)
+
+
+def test_gemini_scoring_failure_returns_503_without_saving_scores(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    interview_id, questions = _generate_interview(client)
+    assert client.post(f"/api/v1/interviews/{interview_id}/start").status_code == 200
+    assert client.post(
+        f"/api/v1/interviews/{interview_id}/answers",
+        json=_answer_payload(questions),
+    ).status_code == 200
+    monkeypatch.setenv("AI_PROVIDER", "gemini")
+
+    def fail_scoring(*args, **kwargs):
+        assert len(args) == 3 and not kwargs
+        raise GeminiRequestError("Gemini request failed; please retry.")
+
+    monkeypatch.setattr(gemini_scoring, "generate_structured_content", fail_scoring)
+
+    response = client.post(f"/api/v1/interviews/{interview_id}/score")
+
+    assert response.status_code == 503
+    assert "no scores were saved" in response.json()["detail"]
+    with SessionLocal() as db:
+        interview = db.get(Interview, interview_id)
+        saved_answers = (
+            db.query(InterviewAnswer)
+            .filter(InterviewAnswer.interview_id == interview_id)
+            .all()
+        )
+        assert interview is not None
+        assert interview.status == InterviewStatus.SUBMITTED
+        assert interview.total_score is None
+        assert all(answer.score is None for answer in saved_answers)
+        assert all(answer.feedback is None for answer in saved_answers)
