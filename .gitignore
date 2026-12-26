@@ -40,3 +40,12 @@ temp/
 *.swp
 .DS_Store
 Thumbs.db
+__pycache__/
+.pytest_cache/
+*.py[cod]
+.venv/
+venv/
+.env
+*.db
+*.sqlite
+*.sqlite3
