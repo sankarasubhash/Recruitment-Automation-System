@@ -18,6 +18,10 @@ jobs:
       - run: python -m compileall -q backend/app
         env:
           DATABASE_URL: sqlite:///./ci.db
+      - run: python -m pytest -q
+        working-directory: backend
+        env:
+          DATABASE_URL: sqlite:///./ci.db
 
   frontend:
     runs-on: ubuntu-latest
