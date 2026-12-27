@@ -339,3 +339,16 @@ def test_startup_prints_active_provider_and_model_without_api_key(
     output = capsys.readouterr().out.strip()
     assert output == "AI_PROVIDER=gemini GEMINI_MODEL=gemini-3.8-flash"
     assert "do-not-print-this-key" not in output
+
+
+def test_startup_prints_groq_provider_and_default_model(monkeypatch, capsys) -> None:
+    monkeypatch.setenv("AI_PROVIDER", "groq")
+    monkeypatch.delenv("GROQ_MODEL", raising=False)
+    monkeypatch.setenv("GROQ_API_KEY", "do-not-print-this-key")
+
+    with TestClient(app):
+        pass
+
+    output = capsys.readouterr().out.strip()
+    assert output == "AI_PROVIDER=groq GROQ_MODEL=openai/gpt-oss-120b"
+    assert "do-not-print-this-key" not in output

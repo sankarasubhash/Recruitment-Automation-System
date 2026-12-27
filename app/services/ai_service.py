@@ -15,8 +15,8 @@ class AnswerForScoring:
 
 def get_ai_provider() -> str:
     provider = os.getenv("AI_PROVIDER", "mock").strip().lower()
-    if provider not in {"mock", "gemini"}:
-        raise RuntimeError("AI_PROVIDER must be either 'mock' or 'gemini'")
+    if provider not in {"mock", "gemini", "groq"}:
+        raise RuntimeError("AI_PROVIDER must be 'mock', 'gemini' or 'groq'")
     return provider
 
 

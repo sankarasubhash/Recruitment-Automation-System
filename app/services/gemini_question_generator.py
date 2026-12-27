@@ -2,8 +2,8 @@ import json
 
 from pydantic import BaseModel, model_validator
 
-from app.services.gemini_client import generate_structured_content
 from app.services.question_generator import GeneratedQuestion
+from app.services.structured_content import generate_structured_content
 
 
 class GeminiQuestion(BaseModel):

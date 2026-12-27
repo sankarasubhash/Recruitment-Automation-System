@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from pydantic import BaseModel, Field, model_validator
 
 from app.services.ai_service import AnswerForScoring
-from app.services.gemini_client import generate_structured_content
+from app.services.structured_content import generate_structured_content
 
 
 class GeminiAnswerScore(BaseModel):

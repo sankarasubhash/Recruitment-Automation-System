@@ -1,10 +1,12 @@
 from datetime import datetime, timedelta, timezone
 
+import httpx
 from fastapi.testclient import TestClient
 
 from app.database import SessionLocal
 from app.enums import InterviewStatus
 from app.models import Interview, InterviewAnswer
+from app.services import groq_client
 from app.services import gemini_scoring
 from app.services.gemini_client import GeminiRequestError
 
@@ -226,6 +228,39 @@ def test_generation_and_question_read_endpoints_enforce_acceptance_and_privacy(
         for question in fetched.json()["questions"]
     )
     assert client.get("/api/v1/interviews/999999/questions").status_code == 404
+
+
+def test_groq_question_generation_failure_returns_503_without_saving(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    slot = _create_slot(client)
+    _accept_slot(client, int(slot["id"]))
+    monkeypatch.setenv("AI_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    calls = 0
+
+    def fail_groq_request(_url: str, **_kwargs: object):
+        nonlocal calls
+        calls += 1
+        return httpx.Response(500)
+
+    monkeypatch.setattr(groq_client.httpx, "post", fail_groq_request)
+
+    response = client.post(
+        "/api/v1/interviews/generate-questions",
+        json={
+            "slot_id": slot["id"],
+            "job_description": "Backend role building Python services.",
+            "candidate_skills": ["Python", "SQL"],
+        },
+    )
+
+    assert response.status_code == 503
+    assert "please try again" in response.json()["detail"]
+    assert calls == 2
+    with SessionLocal() as db:
+        assert db.query(Interview).count() == 0
 
 
 def test_interview_lifecycle_wrong_order_and_missing_ids(client: TestClient) -> None:

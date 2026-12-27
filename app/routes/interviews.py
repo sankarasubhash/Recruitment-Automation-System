@@ -23,6 +23,7 @@ from app.schemas import (
 from app.services.ai_service import (
     AnswerForScoring,
     generate_questions,
+    get_ai_provider,
     score_answers,
 )
 from app.services.gemini_client import GeminiRequestError
@@ -61,7 +62,13 @@ def generate_interview_questions(
             detail="An interview already exists for this slot",
         )
 
-    drafts = generate_questions(request.job_description, request.candidate_skills)
+    try:
+        drafts = generate_questions(request.job_description, request.candidate_skills)
+    except GeminiRequestError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Question generation is temporarily unavailable; please try again.",
+        ) from None
     if len(drafts) != 10:
         raise RuntimeError("Question generator must return exactly 10 questions")
 
@@ -291,12 +298,18 @@ def score_interview(
         scores_by_question_id = score_answers(scoring_inputs)
     except GeminiRequestError:
         db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=(
+        detail = (
+            "Groq scoring is temporarily unavailable; no scores were saved. "
+            "Retry scoring later."
+            if get_ai_provider() == "groq"
+            else (
                 "Gemini scoring is temporarily unavailable; no scores were saved. "
                 "Retry scoring later."
-            ),
+            )
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=detail,
         ) from None
 
     scored_answers: list[ScoredAnswerResponse] = []
