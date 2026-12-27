@@ -27,6 +27,7 @@ from app.services.ai_service import (
     score_answers,
 )
 from app.services.gemini_client import GeminiRequestError
+from app.services.groq_client import GroqRateLimitError
 
 router = APIRouter(prefix="/api/v1/interviews", tags=["interviews"])
 
@@ -64,6 +65,16 @@ def generate_interview_questions(
 
     try:
         drafts = generate_questions(request.job_description, request.candidate_skills)
+    except GroqRateLimitError as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="AI limit reached; please retry later.",
+            headers=(
+                {"Retry-After": error.retry_after}
+                if error.retry_after is not None
+                else None
+            ),
+        ) from None
     except GeminiRequestError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -296,6 +307,17 @@ def score_interview(
 
     try:
         scores_by_question_id = score_answers(scoring_inputs)
+    except GroqRateLimitError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="AI limit reached; please retry later.",
+            headers=(
+                {"Retry-After": error.retry_after}
+                if error.retry_after is not None
+                else None
+            ),
+        ) from None
     except GeminiRequestError:
         db.rollback()
         detail = (

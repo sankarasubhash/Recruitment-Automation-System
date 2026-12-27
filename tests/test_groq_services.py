@@ -8,9 +8,14 @@ from app.services.gemini_client import GeminiRequestError
 from app.services.gemini_scoring import GeminiAnswerScore
 
 
-def _response(payload: object, status_code: int = 200) -> httpx.Response:
+def _response(
+    payload: object,
+    status_code: int = 200,
+    headers: dict[str, str] | None = None,
+) -> httpx.Response:
     return httpx.Response(
         status_code,
+        headers=headers,
         json={
             "choices": [
                 {"message": {"content": json.dumps(payload)}},
@@ -75,6 +80,10 @@ def test_groq_generates_questions_and_scores_using_strict_structured_output(
     assert set(scores) == set(range(21, 31))
     assert all(score == 8 for score, _ in scores.values())
     assert len(requests) == 2
+    scoring_prompt = requests[1]["json"]["messages"][0]["content"]
+    assert "Score only what each answer explicitly says" in scoring_prompt
+    assert "must not exceed 5 out of 10" in scoring_prompt
+    assert "must not invent or assume details" in scoring_prompt
     for request in requests:
         assert request["timeout"] == 60.0
         assert request["headers"] == {"Authorization": "Bearer test-key-not-logged"}
@@ -118,6 +127,68 @@ def test_groq_does_not_retry_rate_limit_response(monkeypatch, caplog) -> None:
     assert "status_code=429" in caplog.text
     assert "sensitive-key" not in caplog.text
     assert "private prompt" not in caplog.text
+
+
+def test_groq_waits_and_retries_short_retry_after_once(monkeypatch, caplog) -> None:
+    responses = [
+        _response(
+            {},
+            status_code=429,
+            headers={"Retry-After": "5"},
+        ),
+        _response({"question_id": 1, "score": 8, "feedback": "Clear example."}),
+    ]
+    calls = 0
+    waits: list[float] = []
+
+    def fake_post(_url: str, **_kwargs: object) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return responses.pop(0)
+
+    monkeypatch.setattr(groq_client.httpx, "post", fake_post)
+    monkeypatch.setattr(groq_client, "sleep", waits.append)
+    monkeypatch.setenv("GROQ_API_KEY", "sensitive-key")
+
+    result = groq_client.generate_structured_content(
+        "private prompt",
+        GeminiAnswerScore,
+    )
+
+    assert result.score == 8
+    assert calls == 2
+    assert waits == [5.0]
+    assert "status_code=429 retry_after=5" in caplog.text
+    assert "sensitive-key" not in caplog.text
+    assert "private prompt" not in caplog.text
+
+
+def test_groq_does_not_retry_long_retry_after(monkeypatch) -> None:
+    calls = 0
+    waits: list[float] = []
+
+    def fake_post(_url: str, **_kwargs: object) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return _response(
+            {},
+            status_code=429,
+            headers={"Retry-After": "21"},
+        )
+
+    monkeypatch.setattr(groq_client.httpx, "post", fake_post)
+    monkeypatch.setattr(groq_client, "sleep", waits.append)
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+
+    with pytest.raises(groq_client.GroqRateLimitError) as error:
+        groq_client.generate_structured_content(
+            "score an answer",
+            GeminiAnswerScore,
+        )
+
+    assert error.value.retry_after == "21"
+    assert calls == 1
+    assert waits == []
 
 
 def test_groq_retries_invalid_output_and_validates_with_original_model(

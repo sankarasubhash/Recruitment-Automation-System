@@ -58,10 +58,14 @@ def score_answers(
         "Score all 10 interview answers independently from 0 to 10 using this "
         "rubric: relevance to the question (0-3), specific example (0-2), clear "
         "actions and results (0-3), and sufficient detail (0-2). Empty, off-topic, "
-        "or substantially repeated answers should receive low scores. Do not infer "
-        "or score protected personal characteristics. Give concise, evidence-based "
-        "feedback with one useful improvement suggestion. Return exactly one score "
-        "for each supplied question_id and no additional text.\n\n"
+        "or substantially repeated answers should receive low scores. Score only "
+        "what each answer explicitly says; do not infer missing details. If an answer "
+        "does not address the specific tool or situation asked about, its score must "
+        "not exceed 5 out of 10. Do not infer or score protected personal "
+        "characteristics. Feedback must cite only facts stated in the answer and "
+        "must not invent or assume details. Give concise feedback with one useful "
+        "improvement suggestion. Return exactly one score for each supplied "
+        "question_id and no additional text.\n\n"
         f"Interview answers:\n{json.dumps(request_answers, ensure_ascii=True)}"
     )
     expected_ids = {answer.question_id for answer in answers}

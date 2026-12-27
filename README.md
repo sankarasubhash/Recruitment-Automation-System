@@ -119,6 +119,12 @@ Set `GEMINI_API_KEY` in `.env` to your key; keep it private and do not commit `.
 
 Gemini scoring evaluates all 10 answers in one structured request, with a 60-second timeout, at most one retry, and low thinking for lower latency. If scoring fails, the API returns 503 without saving scores, leaving the interview submitted so scoring can be retried.
 
+## Optional Groq provider
+
+To use Groq instead, set `AI_PROVIDER=groq` and `GROQ_API_KEY` in the project `.env`. `GROQ_MODEL` is optional and defaults to `openai/gpt-oss-120b`. Groq is used for both question generation and scoring. The service submits the job description, candidate skills, questions, and answers to Groq; follow your organization's privacy requirements and keep generated scores subject to human review.
+
+Groq requests use a 60-second timeout. For a 429 rate limit, the service waits and retries once when `Retry-After` is 20 seconds or less. Otherwise, it returns 503 and forwards `Retry-After` when provided. Failed question generation saves no interview; failed scoring leaves the interview submitted with its answers intact, so scoring can be retried without resubmitting them.
+
 ## Tests
 
 Install the development dependencies and run the test suite with the project virtual environment:

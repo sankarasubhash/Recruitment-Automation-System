@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -421,3 +422,71 @@ def test_gemini_scoring_failure_returns_503_without_saving_scores(
         assert interview.total_score is None
         assert all(answer.score is None for answer in saved_answers)
         assert all(answer.feedback is None for answer in saved_answers)
+
+
+def test_groq_rate_limit_returns_503_and_scoring_can_be_retried(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    interview_id, questions = _generate_interview(client)
+    assert client.post(f"/api/v1/interviews/{interview_id}/start").status_code == 200
+    assert client.post(
+        f"/api/v1/interviews/{interview_id}/answers",
+        json=_answer_payload(questions),
+    ).status_code == 200
+    monkeypatch.setenv("AI_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    success_payload = {
+        "answers": [
+            {
+                "question_id": question["id"],
+                "score": 7,
+                "feedback": "The answer gives a relevant example.",
+            }
+            for question in questions
+        ]
+    }
+    responses = [
+        httpx.Response(429, headers={"Retry-After": "30"}),
+        httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {"message": {"content": json.dumps(success_payload)}},
+                ]
+            },
+        ),
+    ]
+    calls = 0
+
+    def fake_groq_request(_url: str, **_kwargs: object) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return responses.pop(0)
+
+    monkeypatch.setattr(groq_client.httpx, "post", fake_groq_request)
+
+    rate_limited = client.post(f"/api/v1/interviews/{interview_id}/score")
+
+    assert rate_limited.status_code == 503
+    assert rate_limited.json()["detail"] == "AI limit reached; please retry later."
+    assert rate_limited.headers["Retry-After"] == "30"
+    with SessionLocal() as db:
+        interview = db.get(Interview, interview_id)
+        saved_answers = (
+            db.query(InterviewAnswer)
+            .filter(InterviewAnswer.interview_id == interview_id)
+            .all()
+        )
+        assert interview is not None
+        assert interview.status == InterviewStatus.SUBMITTED
+        assert interview.total_score is None
+        assert len(saved_answers) == 10
+        assert all(answer.score is None for answer in saved_answers)
+
+    retried = client.post(f"/api/v1/interviews/{interview_id}/score")
+
+    assert retried.status_code == 200, retried.text
+    assert retried.json()["status"] == "scored"
+    assert retried.json()["total_score"] == 70
+    assert calls == 2

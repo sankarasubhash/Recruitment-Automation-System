@@ -2,7 +2,9 @@ import json
 import logging
 import os
 from collections.abc import Callable
-from time import perf_counter
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from time import perf_counter, sleep
 from typing import TypeVar
 
 import httpx
@@ -16,6 +18,28 @@ REQUEST_TIMEOUT_SECONDS = 60.0
 REQUEST_ATTEMPTS = 2
 DEFAULT_MODEL = "openai/gpt-oss-120b"
 ResponseModel = TypeVar("ResponseModel", bound=BaseModel)
+
+
+class GroqRateLimitError(GeminiRequestError):
+    def __init__(self, retry_after: str | None) -> None:
+        super().__init__("Groq rate limit reached; please retry later.")
+        self.retry_after = retry_after
+
+
+def _retry_after_seconds(retry_after: str | None) -> float | None:
+    if retry_after is None:
+        return None
+    try:
+        seconds = float(retry_after)
+    except ValueError:
+        try:
+            retry_at = parsedate_to_datetime(retry_after)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if retry_at.tzinfo is None:
+            retry_at = retry_at.replace(tzinfo=timezone.utc)
+        seconds = (retry_at - datetime.now(timezone.utc)).total_seconds()
+    return seconds if seconds >= 0 else None
 
 
 def _strict_json_schema(response_schema: type[BaseModel]) -> dict[str, object]:
@@ -90,6 +114,23 @@ def generate_structured_content(
                     "Groq request failed; please retry."
                 ) from None
             continue
+
+        if response.status_code == 429:
+            retry_after = response.headers.get("Retry-After")
+            logger.warning(
+                "status_code=%d retry_after=%s",
+                response.status_code,
+                retry_after if retry_after is not None else "<missing>",
+            )
+            retry_after_seconds = _retry_after_seconds(retry_after)
+            if (
+                retry_after_seconds is not None
+                and retry_after_seconds <= 20
+                and attempt + 1 < REQUEST_ATTEMPTS
+            ):
+                sleep(retry_after_seconds)
+                continue
+            raise GroqRateLimitError(retry_after) from None
 
         if not 200 <= response.status_code < 300:
             logger.warning("status_code=%d", response.status_code)
