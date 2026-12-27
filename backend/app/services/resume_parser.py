@@ -1,15 +1,20 @@
 """Resume text extraction and rule-based candidate-information extraction.
 
-Deliberately deterministic: no network calls and no LLM, so it is fast, free and
-testable. The matching module can later layer Groq-based enrichment on top of the
-``ParsedResume`` this produces.
+Provides deterministic PDF/DOCX text and profile extraction, with optional Groq
+enrichment for additional skills, education, and experience details.
 """
 
 import io
+import json
+import logging
 import re
 from datetime import date
 
 from pydantic import BaseModel, Field
+
+from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 
 class ResumeParseError(Exception):
@@ -108,6 +113,58 @@ def parse_resume(text: str, today: date | None = None) -> ParsedResume:
         total_experience_years=_find_experience_years(text, lines, sections, today),
         education=_find_education(lines, sections.get("education", [])),
     )
+
+
+def enrich_resume_with_ai(text: str, parsed: ParsedResume) -> tuple[ParsedResume, bool]:
+    """Use Groq to enrich rule-based resume parsing when an API key is configured.
+
+    The rules remain the source of truth when AI is unavailable or returns invalid data.
+    Resume text can contain personal data and is sent to the configured Groq API.
+    """
+    if not settings.groq_api_key:
+        return parsed, False
+
+    try:
+        from groq import Groq
+
+        response = Groq(api_key=settings.groq_api_key).chat.completions.create(
+            model=settings.groq_model,
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "Extract only facts explicitly present in the resume. Return a JSON object with "
+                        "full_name, email, phone, skills (array of strings), "
+                        "total_experience_years (number or null), and education (array of strings). "
+                        "Use null or empty arrays when unknown. Do not infer age, gender, or other "
+                        "protected characteristics."
+                    ),
+                },
+                {"role": "user", "content": text[:16000]},
+            ],
+            response_format={"type": "json_object"},
+            temperature=0,
+        )
+        data = json.loads(response.choices[0].message.content or "{}")
+        ai = ParsedResume.model_validate(data)
+        enriched = ParsedResume(
+            full_name=parsed.full_name or ai.full_name,
+            email=parsed.email or ai.email,
+            phone=parsed.phone or ai.phone,
+            links=parsed.links,
+            skills=list(dict.fromkeys([*parsed.skills, *ai.skills]))[:50],
+            total_experience_years=(
+                parsed.total_experience_years
+                if parsed.total_experience_years is not None
+                else ai.total_experience_years
+            ),
+            education=list(dict.fromkeys([*parsed.education, *ai.education]))[:5],
+        )
+        return enriched, True
+    except Exception:
+        # An AI outage must not prevent a valid resume upload or deterministic parse.
+        logger.exception("AI resume enrichment failed; keeping deterministic extraction")
+        return parsed, False
 
 
 # ---- sections -------------------------------------------------------------- #

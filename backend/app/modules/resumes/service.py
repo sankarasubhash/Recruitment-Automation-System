@@ -13,7 +13,12 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.models.candidate import Candidate
 from app.models.resume import ParseStatus, Resume
-from app.services.resume_parser import ResumeParseError, extract_text, parse_resume
+from app.services.resume_parser import (
+    ResumeParseError,
+    enrich_resume_with_ai,
+    extract_text,
+    parse_resume,
+)
 from app.services.storage_service import StorageError, get_storage
 
 logger = logging.getLogger(__name__)
@@ -98,8 +103,9 @@ def upload_resume(db: Session, candidate_id: int, file: UploadFile) -> Resume:
             raise ResumeParseError(
                 "No text found. The file may be a scanned image; upload a text-based PDF or DOCX."
             )
-        parsed = parse_resume(text)
+        parsed, ai_enriched = enrich_resume_with_ai(text, parse_resume(text))
         parsed_data = parsed.model_dump()
+        parsed_data["ai_enriched"] = ai_enriched
         parsed_data["email_matches_profile"] = (
             parsed.email is not None and parsed.email.lower() == candidate.email
         )

@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/recruitment"
     secret_key: str = "development-only-change-me"
     groq_api_key: str = ""
+    groq_model: str = "llama-3.3-70b-versatile"
     langfuse_secret_key: str = ""
     langfuse_public_key: str = ""
     langfuse_host: str = "https://cloud.langfuse.com"
